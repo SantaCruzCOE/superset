@@ -1379,3 +1379,44 @@ def test_get_df_payload_invalidates_cache_missing_applied_filter_columns():
     assert mock_cache.is_loaded is False, (
         "Cache should be inv when no applied_filter_columns and query has filters"
     )
+
+
+def test_processing_time_offsets_empty_comparison_period(processor):
+    """A comparison period with no rows yields missing values, not a crash.
+
+    Regression test for the NumPy 2 upgrade: this branch used ``np.NaN``, which
+    NumPy 2 removed, and no other test reached it.
+    """
+    from superset.common.query_object import QueryObject
+    from superset.models.helpers import ExploreMixin
+
+    datasource = processor._qc_datasource
+    datasource.processing_time_offsets = ExploreMixin.processing_time_offsets.__get__(
+        datasource
+    )
+    datasource.get_time_grain = MagicMock(return_value=None)
+    datasource.query = MagicMock(return_value=MagicMock(df=pd.DataFrame(), query="q"))
+    df = pd.DataFrame({"dim1": ["A", "B"], "metric1": [10, 20]})
+    query_object = QueryObject(
+        datasource=MagicMock(),
+        granularity="date_col",
+        columns=["dim1"],
+        metrics=["metric1"],
+        time_offsets=["1 year ago"],
+        filters=[],
+    )
+
+    with (
+        patch(
+            "superset.models.helpers.get_since_until_from_query_object",
+            return_value=(pd.Timestamp("2024-01-01"), pd.Timestamp("2024-01-31")),
+        ),
+        patch(
+            "superset.common.utils.query_cache_manager.QueryCacheManager"
+        ) as cache_manager,
+    ):
+        cache_manager.get.return_value.is_loaded = False
+        result = datasource.processing_time_offsets(df, query_object)
+
+    assert result["df"]["metric1"].tolist() == [10, 20]
+    assert result["df"]["metric1__1 year ago"].isna().all()

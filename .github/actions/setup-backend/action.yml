@@ -31,7 +31,9 @@ runs:
           # currently disabled in GHA matrixes because of library compatibility issues
           echo "PYTHON_VERSION=3.12" >> $GITHUB_ENV
         elif [ "${{ inputs.python-version }}" = "previous" ]; then
-          echo "PYTHON_VERSION=3.10" >> $GITHUB_ENV
+          # Python 3.10 is no longer supported: NumPy 2.4, pyarrow 26, and
+          # Pillow 13 all require 3.11 or newer.
+          echo "PYTHON_VERSION=3.11" >> $GITHUB_ENV
         else
           echo "PYTHON_VERSION=${{ inputs.python-version }}" >> $GITHUB_ENV
         fi

@@ -75,6 +75,26 @@ the base image's older pip. The SCCOE image validation job asserts all three
 versions from the built image so a future base-image or lock refresh cannot
 silently regress the remediation.
 
+For CVE-2026-111497 (Brotli decoder), the Python lock requires `brotli 1.2.1`
+and `pyarrow 26.0.1`, and the image build installs Debian's
+`libbrotli1 1.1.0-2+deb13u1` or later. Pillow `13.0.0` is built from source
+against Debian libraries because its published wheels bundle an affected Brotli.
+Return to the wheel once a release bundles Brotli 1.2.1. The image job asserts
+all of this and fails if any package brings its own copy of the library.
+
+`pyarrow 26` requires NumPy 2, which requires newer pandas, so these move
+together ahead of upstream 6.1, with Python 3.11 as the minimum. The matching
+upstream fixes are backported and can be dropped when the fork moves to 7.0:
+
+| Upstream commit | Backported change |
+| --- | --- |
+| `2a9c5acb01` | `np.prod` replaces the removed `np.product`. |
+| `42a2aede78` | `superset/utils/pandas_sqlalchemy_compat.py`: pandas 2.2+ otherwise silently ignores SQLAlchemy 1.4 engines, breaking uploads and SQL reads. |
+| `543ad04ca0` | `stringify_extension_columns`: UUID columns otherwise display as raw bytes. |
+
+`superset/models/helpers.py` also replaces `np.NaN`, which NumPy 2 removed. A
+regression test covers an empty time-comparison period.
+
 The credentials-free `SCCOE Superset 6.1 validation` workflow runs for pull
 requests targeting `sccoe/6.1`, pushes to that branch, and manual dispatches.
 Only a successful push run for the exact release-branch SHA satisfies the

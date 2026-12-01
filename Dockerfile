@@ -235,8 +235,29 @@ COPY requirements/base.txt requirements/
 # Copy superset-core package needed for editable install in base.txt
 COPY superset-core superset-core
 
+# CVE-2026-111497: published Pillow wheels bundle an affected Brotli decoder, so
+# build Pillow against Debian's patched libraries. The formats match the wheel.
+# Return to the wheel once a Pillow release bundles Brotli 1.2.1 or later.
+RUN /app/docker/apt-install.sh \
+      libavif16 \
+      libfreetype6 \
+      libjpeg62-turbo \
+      liblcms2-2 \
+      libopenjp2-7 \
+      libtiff6 \
+      libwebp7 \
+      libwebpdemux2 \
+      libwebpmux3 \
+      libxcb1
 RUN --mount=type=cache,target=${SUPERSET_HOME}/.cache/uv \
-    /app/docker/pip-install.sh --requires-build-essential -r requirements/base.txt
+    pillow_build_deps="libavif-dev libfreetype-dev libjpeg62-turbo-dev liblcms2-dev libopenjp2-7-dev libtiff-dev libwebp-dev libxcb1-dev pkg-config zlib1g-dev" \
+    && apt-get update -qq \
+    && apt-get install -yqq --no-install-recommends ${pillow_build_deps} \
+    && /app/docker/pip-install.sh --requires-build-essential --no-binary pillow -r requirements/base.txt \
+    && apt-mark auto ${pillow_build_deps} \
+    && apt-get autoremove -yqq --purge \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 # Install the superset package
 RUN --mount=type=cache,target=${SUPERSET_HOME}/.cache/uv \
     uv pip install -e .
