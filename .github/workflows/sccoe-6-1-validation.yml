@@ -88,6 +88,39 @@ jobs:
           '
           docker run --rm --entrypoint /usr/local/bin/uv "$image" \
             --no-cache pip check --python /app/.venv/bin/python
+          # CVE-2026-111497: require patched Brotli everywhere it is loaded from,
+          # and fail if any package brings its own copy of the library.
+          docker run --rm --entrypoint /bin/bash "$image" -c '
+          set -euo pipefail
+          dpkg --compare-versions \
+            "$(dpkg-query --show --showformat="\${Version}" libbrotli1)" \
+            ge "1.1.0-2+deb13u1"
+          bundled="$(find / -xdev -name "libbrotli*.so*" -not -path "/usr/lib/x86_64-linux-gnu/*" 2>/dev/null || true)"
+          if [[ -n "$bundled" ]]; then
+            echo "Bundled Brotli libraries found: $bundled" >&2
+            exit 1
+          fi
+          '
+          docker run --rm --entrypoint /app/.venv/bin/python "$image" -c '
+          from importlib.metadata import version
+          import brotli
+          import io
+          import pandas as pd
+          from PIL import features
+          from packaging.version import Version
+          assert version("brotli") == "1.2.1"
+          assert brotli.decompress(brotli.compress(b"sccoe")) == b"sccoe"
+          assert Version(version("pyarrow")) >= Version("26.0.1")
+          assert Version(version("pillow")) >= Version("13.0.0")
+          for name in ("freetype2", "jpg", "jpg_2000", "zlib", "libtiff", "webp", "littlecms2", "xcb", "avif"):
+              assert features.check(name), name
+          frame = pd.DataFrame({"a": [1, 2], "b": ["x", None]})
+          for codec in ("snappy", "gzip", "zstd", "brotli"):
+              buffer = io.BytesIO()
+              frame.to_parquet(buffer, compression=codec)
+              buffer.seek(0)
+              assert pd.read_parquet(buffer).equals(frame), codec
+          '
           docker run --rm --entrypoint /app/.venv/bin/python "$image" -c '
           import certifi
           import os
